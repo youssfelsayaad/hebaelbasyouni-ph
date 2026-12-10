@@ -182,6 +182,7 @@ export default function App() {
         theme={theme}
         nameAr={store.profile.nameAr}
         nameEn={store.profile.nameEn}
+        portrait={store.profile.heroImageUrl}
         solid={activeView === 'admin'}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
