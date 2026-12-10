@@ -1,8 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
+import { useImageStatus } from '../site/shared';
 import {
   ArrowRight,
   Camera,
   Check,
+  ChevronLeft,
+  ChevronRight,
+  AlertTriangle,
   Edit3,
   Film,
   Instagram,
@@ -23,6 +27,7 @@ import { motion } from 'motion/react';
 import type { User } from 'firebase/auth';
 import {
   BOOTSTRAPPED_ADMIN_EMAIL,
+  compressImageToBudget,
   compressImageToDataUrl,
   refreshAdminSession,
   sendAdminVerificationEmail,
@@ -103,6 +108,11 @@ function createEmptySession(mediaType: MediaType, orderIndex: number): Portfolio
   };
 }
 
+/** Room for all images of one story inside its Firestore document (1 MiB minus the text fields). */
+const SESSION_IMAGE_BUDGET = 960000;
+const imagesSize = (s: Pick<PortfolioSession, 'coverImage' | 'galleryImages'>) =>
+  s.coverImage.length + s.galleryImages.reduce((n, g) => n + g.length, 0);
+
 export function AdminDashboard({
   lang,
   user,
@@ -126,7 +136,10 @@ export function AdminDashboard({
   onRemoveAdminEmail,
 }: AdminDashboardProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('works');
-  const [filterType, setFilterType] = useState<'all' | MediaType>('all');
+  const [filterType, setFilterType] = useState<'all' | MediaType | 'missing'>('all');
+  const [processing, setProcessing] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [editingSession, setEditingSession] = useState<PortfolioSession | null>(null);
   const [isNewSession, setIsNewSession] = useState(false);
   const [showBulkImport, setShowBulkImport] = useState(false);
@@ -348,9 +361,18 @@ export function AdminDashboard({
   const handleCoverUpload = async (file: File) => {
     if (!editingSession) return;
     try {
-      const dataUrl = await compressImageToDataUrl(file, 1400, 0.82);
+      const room = SESSION_IMAGE_BUDGET - imagesSize({ ...editingSession, coverImage: '' });
+      const dataUrl = await compressImageToBudget(file, room);
+      if (!dataUrl) {
+        showToast(
+          lang === 'ar'
+            ? 'مفيش مساحة كفاية للغلاف. شيلي صورة من الألبوم الأول.'
+            : 'Not enough room for the cover. Remove a gallery photo first.'
+        );
+        return;
+      }
       setEditingSession({ ...editingSession, coverImage: dataUrl });
-      showToast(lang === 'ar' ? 'تم ضغط ورفع صورة الغلاف' : 'Cover image ready');
+      showToast(lang === 'ar' ? 'صورة الغلاف جاهزة، دوسي حفظ' : 'Cover ready, press Save');
     } catch {
       showToast(lang === 'ar' ? 'حدث خطأ أثناء معالجة الصورة' : 'Image processing failed');
     }
@@ -358,20 +380,45 @@ export function AdminDashboard({
 
   const handleGalleryUpload = async (files: FileList | null) => {
     if (!editingSession || !files) return;
-    const incomingFiles = Array.from(files).slice(0, 10 - editingSession.galleryImages.length);
-    const compressed: string[] = [];
-    for (const file of incomingFiles) {
-      const url = await compressImageToDataUrl(file, 1200, 0.78);
-      compressed.push(url);
+    // photos that never made it to the server only take a slot: drop them first
+    const kept = editingSession.galleryImages.filter((g) => editorStatus(g) !== false);
+    const base = { ...editingSession, galleryImages: kept };
+    const incomingFiles = Array.from(files).slice(0, 10 - kept.length);
+    if (!incomingFiles.length) {
+      showToast(lang === 'ar' ? 'الألبوم فيه 10 صور، ده الحد الأقصى' : 'The album already has 10 photos');
+      return;
     }
+    // share the space that is left equally between the new photos
+    let room = SESSION_IMAGE_BUDGET - imagesSize(base);
+    const compressed: string[] = [];
+    let skipped = 0;
+    setProcessing(true);
+    try {
+      for (let i = 0; i < incomingFiles.length; i++) {
+        const share = Math.floor(room / (incomingFiles.length - i));
+        const url = share > 40000 ? await compressImageToBudget(incomingFiles[i], share) : null;
+        if (url) {
+          compressed.push(url);
+          room -= url.length;
+        } else skipped++;
+      }
+    } catch {
+      showToast(lang === 'ar' ? 'حدث خطأ أثناء معالجة الصورة' : 'Image processing failed');
+    } finally {
+      setProcessing(false);
+    }
+    // a story whose cover is missing gets the first new photo as its cover
+    const coverMissing = !base.coverImage || editorStatus(base.coverImage) === false;
+    const nextGallery = [...kept, ...compressed].slice(0, 10);
     setEditingSession({
-      ...editingSession,
-      galleryImages: [...editingSession.galleryImages, ...compressed].slice(0, 10),
+      ...base,
+      coverImage: coverMissing && compressed[0] ? compressed[0] : base.coverImage,
+      galleryImages: coverMissing && compressed[0] ? nextGallery.filter((g) => g !== compressed[0]) : nextGallery,
     });
     showToast(
       lang === 'ar'
-        ? `تمت إضافة ${compressed.length} صور للألبوم`
-        : `Added ${compressed.length} frames to gallery`
+        ? `اتضافت ${compressed.length} صورة${skipped ? `، و${skipped} ماتضافتش عشان المساحة خلصت (اعملي جلسة تانية للباقي)` : ''}. دوسي حفظ.`
+        : `Added ${compressed.length} photos${skipped ? `; ${skipped} skipped, the story is full (start another story)` : ''}. Press Save.`
     );
   };
 
@@ -394,6 +441,14 @@ export function AdminDashboard({
   const handleSaveSessionSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!editingSession) return;
+    if (imagesSize(editingSession) > SESSION_IMAGE_BUDGET) {
+      showToast(
+        lang === 'ar'
+          ? 'الصور أكبر من المساحة المسموحة للجلسة. شيلي صورة أو اتنين وجربي تاني.'
+          : 'The photos are larger than one story can hold. Remove one or two and try again.'
+      );
+      return;
+    }
     const validSocial = parseSocialEmbedUrl(
       editingSession.instagramPostUrl || editingSession.videoUrl
     );
@@ -415,8 +470,8 @@ export function AdminDashboard({
           titleEn: editingSession.titleEn.trim() || editingSession.titleAr.trim() || 'Session',
           mediaType: editingSession.mediaType,
           category: editingSession.category,
-          coverImage: editingSession.coverImage,
-          galleryImages: editingSession.galleryImages,
+          coverImage: editorStatus(editingSession.coverImage) === false ? '' : editingSession.coverImage,
+          galleryImages: editingSession.galleryImages.filter((g) => editorStatus(g) !== false),
           videoUrl: editingSession.videoUrl.trim(),
           duration: editingSession.duration.trim(),
           locationAr: editingSession.locationAr.trim() || 'القاهرة',
@@ -470,8 +525,12 @@ export function AdminDashboard({
     }
   };
 
+  const coverStatus = useImageStatus(sessions.map((s) => s.coverImage).filter(Boolean));
+  const editorStatus = useImageStatus(editingSession ? [editingSession.coverImage, ...editingSession.galleryImages].filter(Boolean) : []);
+  const isMissing = (s: PortfolioSession) => s.mediaType === 'photo' && (!s.coverImage || coverStatus(s.coverImage) === false);
+  const missingCount = sessions.filter(isMissing).length;
   const visibleSessions = sessions.filter((s) =>
-    filterType === 'all' ? true : s.mediaType === filterType
+    filterType === 'all' ? true : filterType === 'missing' ? isMissing(s) : s.mediaType === filterType
   );
 
   // Auth Gate UI
@@ -951,13 +1010,29 @@ export function AdminDashboard({
                   <button
                     type="button"
                     onClick={async () => {
+                      if (!confirmClear) {
+                        setConfirmClear(true);
+                        window.setTimeout(() => setConfirmClear(false), 4000);
+                        return;
+                      }
+                      setConfirmClear(false);
                       await onClearAllSessions();
                       showToast(lang === 'ar' ? 'تم مسح جميع الأعمال' : 'All sessions cleared');
                     }}
-                    className="inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium bg-zinc-950 border border-rose-500/40 text-rose-400 rounded-xl hover:bg-rose-950/40 cursor-pointer"
+                    className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 text-xs font-medium border border-rose-500/40 rounded-xl cursor-pointer ${
+                      confirmClear ? 'bg-rose-600 text-white' : 'bg-zinc-950 text-rose-400 hover:bg-rose-950/40'
+                    }`}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
-                    <span>{lang === 'ar' ? 'مسح الكل' : 'Clear All'}</span>
+                    <span>
+                      {confirmClear
+                        ? lang === 'ar'
+                          ? 'هيتمسح كل المعرض! دوسي تاني للتأكيد'
+                          : 'This wipes the whole portfolio! Click again'
+                        : lang === 'ar'
+                          ? 'مسح الكل'
+                          : 'Clear All'}
+                    </span>
                   </button>
                 )}
               </div>
@@ -1088,7 +1163,12 @@ export function AdminDashboard({
                 {/* Cover Upload or Optional when Instagram Post URL is provided */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-center p-4 rounded-xl bg-zinc-900/80 border border-zinc-800">
                   <div className="lg:col-span-3">
-                    {editingSession.coverImage ? (
+                    {editingSession.coverImage && editorStatus(editingSession.coverImage) === false ? (
+                      <div className="w-full h-32 rounded-lg border border-dashed border-amber-500/60 flex flex-col items-center justify-center gap-1 text-xs text-amber-300 text-center p-2">
+                        <AlertTriangle className="w-5 h-5" />
+                        {lang === 'ar' ? 'الصورة دي مش موجودة، ارفعي غلاف جديد' : 'This image is missing, upload a new cover'}
+                      </div>
+                    ) : editingSession.coverImage ? (
                       <img
                         src={editingSession.coverImage}
                         alt="Cover preview"
@@ -1129,11 +1209,19 @@ export function AdminDashboard({
                     </div>
                     <input
                       type="text"
-                      value={editingSession.coverImage}
+                      value={editingSession.coverImage.startsWith('data:') ? '' : editingSession.coverImage}
                       onChange={(e) =>
                         setEditingSession({ ...editingSession, coverImage: e.target.value })
                       }
-                      placeholder={lang === 'ar' ? 'أو رابط صورة مباشر (اختياري مع رابط إنستجرام)' : 'Optional direct image URL'}
+                      placeholder={
+                        editingSession.coverImage.startsWith('data:')
+                          ? lang === 'ar'
+                            ? 'صورة مرفوعة من الجهاز ✓ (أو اكتبي رابط صورة بدلها)'
+                            : 'Uploaded from device ✓ (or type an image URL instead)'
+                          : lang === 'ar'
+                            ? 'أو رابط صورة مباشر (اختياري مع رابط إنستجرام)'
+                            : 'Optional direct image URL'
+                      }
                       dir="ltr"
                       className="w-full px-3 py-2 text-xs font-mono-tech bg-zinc-950 border border-zinc-800 rounded-lg text-zinc-300"
                     />
@@ -1180,14 +1268,33 @@ export function AdminDashboard({
                 ) : (
                   <div className="p-4 rounded-xl bg-zinc-900/70 border border-zinc-800 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <span className="text-xs font-medium text-zinc-300">
-                        {lang === 'ar'
-                          ? `صور إضافية داخل الألبوم (${editingSession.galleryImages.length}/10)`
-                          : `Gallery Frames (${editingSession.galleryImages.length}/10)`}
-                      </span>
-                      <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-medium bg-zinc-800 text-zinc-100 rounded-lg hover:bg-zinc-700 cursor-pointer">
+                      <div className="space-y-1.5 min-w-[220px] flex-1">
+                        <span className="text-xs font-medium text-zinc-300">
+                          {lang === 'ar'
+                            ? `صور الألبوم (${editingSession.galleryImages.length}/10)`
+                            : `Gallery Frames (${editingSession.galleryImages.length}/10)`}
+                          {processing && (
+                            <span className="ms-2 text-[#E5B84B]">{lang === 'ar' ? 'بيتم ضغط الصور…' : 'Compressing…'}</span>
+                          )}
+                        </span>
+                        {(() => {
+                          const pct = Math.min(100, Math.round((imagesSize(editingSession) / SESSION_IMAGE_BUDGET) * 100));
+                          return (
+                            <div className="flex items-center gap-2 text-[11px] text-zinc-400">
+                              <div className="h-1.5 flex-1 max-w-[200px] rounded-full bg-zinc-800 overflow-hidden">
+                                <div
+                                  className={`h-full ${pct > 90 ? 'bg-rose-500' : pct > 70 ? 'bg-amber-400' : 'bg-[#E5B84B]'}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <span>{lang === 'ar' ? `المساحة المستخدمة ${pct}%` : `${pct}% of story space used`}</span>
+                            </div>
+                          );
+                        })()}
+                      </div>
+                      <label className="inline-flex items-center gap-2 px-3.5 py-2 text-xs font-semibold bg-[#E5B84B] text-[#050505] rounded-lg hover:bg-[#f0c762] cursor-pointer">
                         <Upload className="w-3.5 h-3.5" />
-                        <span>{lang === 'ar' ? 'إضافة صور للألبوم' : 'Upload Gallery Photos'}</span>
+                        <span>{lang === 'ar' ? 'إضافة صور للألبوم (تقدري تختاري كذا صورة)' : 'Add photos (select several)'}</span>
                         <input
                           type="file"
                           accept="image/*"
@@ -1197,25 +1304,91 @@ export function AdminDashboard({
                         />
                       </label>
                     </div>
+                    <p className="text-[11px] text-zinc-500 leading-relaxed">
+                      {lang === 'ar'
+                        ? 'لحد 10 صور في الجلسة. الموقع بيصغّر الصور لوحده عشان تدخل في مساحة الجلسة. النجمة بتخلي الصورة غلاف، والأسهم بتغيّر الترتيب. ماتنسيش تدوسي حفظ.'
+                        : 'Up to 10 photos per story. They are resized automatically to fit. The star makes a photo the cover, arrows reorder. Remember to Save.'}
+                    </p>
                     {editingSession.galleryImages.length > 0 && (
                       <div className="grid grid-cols-5 sm:grid-cols-10 gap-2">
-                        {editingSession.galleryImages.map((img, i) => (
-                          <div key={i} className="relative group aspect-square rounded-lg overflow-hidden border border-zinc-700">
-                            <img src={img} alt="" className="w-full h-full object-cover" />
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditingSession({
-                                  ...editingSession,
-                                  galleryImages: editingSession.galleryImages.filter((_, idx) => idx !== i),
-                                })
-                              }
-                              className="absolute inset-0 bg-black/70 text-rose-400 opacity-0 group-hover:opacity-100 flex items-center justify-center text-xs cursor-pointer"
+                        {editingSession.galleryImages.map((img, i) => {
+                          const list = editingSession.galleryImages;
+                          const missing = editorStatus(img) === false;
+                          const move = (to: number) => {
+                            const next = [...list];
+                            const [it] = next.splice(i, 1);
+                            next.splice(to, 0, it);
+                            setEditingSession({ ...editingSession, galleryImages: next });
+                          };
+                          return (
+                            <div
+                              key={`${i}-${img.slice(-24)}`}
+                              className={`relative group aspect-square rounded-lg overflow-hidden border ${
+                                missing ? 'border-dashed border-amber-500/70' : img === editingSession.coverImage ? 'border-[#E5B84B]' : 'border-zinc-700'
+                              }`}
                             >
-                              ✕
-                            </button>
-                          </div>
-                        ))}
+                              {missing ? (
+                                <div className="w-full h-full flex flex-col items-center justify-center text-[10px] text-amber-300 text-center p-1">
+                                  <AlertTriangle className="w-4 h-4 mb-0.5" />
+                                  {lang === 'ar' ? 'مش موجودة' : 'Missing'}
+                                </div>
+                              ) : (
+                                <img src={img} alt="" className="w-full h-full object-cover" />
+                              )}
+                              <span className="absolute top-1 start-1 px-1 rounded bg-black/70 text-[9px] text-zinc-200 font-mono-tech">{i + 1}</span>
+                              <div className="absolute inset-x-0 bottom-0 flex items-center justify-between gap-0.5 p-0.5 bg-black/75 opacity-100 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                                <button
+                                  type="button"
+                                  disabled={i === 0}
+                                  onClick={() => move(i - 1)}
+                                  className="p-0.5 text-zinc-200 disabled:opacity-30 cursor-pointer"
+                                  title={lang === 'ar' ? 'قدّم' : 'Move earlier'}
+                                >
+                                  <ChevronRight className="w-3.5 h-3.5 ltr:rotate-180" />
+                                </button>
+                                {!missing && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      // swap with the current cover so the image isn't stored twice
+                                      const old = editingSession.coverImage;
+                                      const next = [...list];
+                                      if (old && editorStatus(old) !== false) next[i] = old;
+                                      else next.splice(i, 1);
+                                      setEditingSession({ ...editingSession, coverImage: img, galleryImages: next });
+                                    }}
+                                    className="p-0.5 text-[#E5B84B] cursor-pointer"
+                                    title={lang === 'ar' ? 'خليها الغلاف' : 'Use as cover'}
+                                  >
+                                    <Star className="w-3.5 h-3.5" />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingSession({
+                                      ...editingSession,
+                                      galleryImages: list.filter((_, idx) => idx !== i),
+                                    })
+                                  }
+                                  className="p-0.5 text-rose-400 cursor-pointer"
+                                  title={lang === 'ar' ? 'شيل' : 'Remove'}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={i === list.length - 1}
+                                  onClick={() => move(i + 1)}
+                                  className="p-0.5 text-zinc-200 disabled:opacity-30 cursor-pointer"
+                                  title={lang === 'ar' ? 'أخّر' : 'Move later'}
+                                >
+                                  <ChevronLeft className="w-3.5 h-3.5 ltr:rotate-180" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
                       </div>
                     )}
                   </div>
@@ -1333,7 +1506,7 @@ export function AdminDashboard({
             )}
 
             <div className="flex items-center gap-2">
-              {(['all', 'photo', 'video'] as const).map((t) => (
+              {(['all', 'photo', 'video', 'missing'] as const).filter((t) => t !== 'missing' || missingCount > 0).map((t) => (
                 <button
                   key={t}
                   type="button"
@@ -1341,10 +1514,16 @@ export function AdminDashboard({
                   className={`px-3.5 py-1.5 text-xs font-medium rounded-lg border cursor-pointer ${
                     filterType === t
                       ? 'bg-zinc-100 text-[#050505] border-zinc-100'
-                      : 'text-zinc-400 border-zinc-800 hover:text-zinc-200'
+                      : t === 'missing'
+                        ? 'text-amber-300 border-amber-500/40 hover:text-amber-200'
+                        : 'text-zinc-400 border-zinc-800 hover:text-zinc-200'
                   }`}
                 >
-                  {t === 'all'
+                  {t === 'missing'
+                    ? lang === 'ar'
+                      ? `محتاجة صور (${missingCount})`
+                      : `Needs photos (${missingCount})`
+                    : t === 'all'
                     ? lang === 'ar'
                       ? 'الكل'
                       : 'All'
@@ -1365,7 +1544,12 @@ export function AdminDashboard({
                   key={item.id}
                   className="bg-zinc-900/70 border border-zinc-800 rounded-xl p-4 flex gap-4 items-center"
                 >
-                  {item.coverImage ? (
+                  {isMissing(item) ? (
+                    <div className="w-20 h-20 rounded-lg bg-amber-950/30 border border-dashed border-amber-500/50 flex flex-col items-center justify-center gap-1 shrink-0 text-amber-300 text-[10px] text-center p-1">
+                      <AlertTriangle className="w-5 h-5" />
+                      {lang === 'ar' ? 'مخفية: الصور مش موجودة' : 'Hidden: photos missing'}
+                    </div>
+                  ) : item.coverImage ? (
                     <img
                       src={item.coverImage}
                       alt={item.titleEn}
@@ -1408,13 +1592,29 @@ export function AdminDashboard({
                       <button
                         type="button"
                         onClick={async () => {
+                          if (confirmDelete !== item.id) {
+                            setConfirmDelete(item.id);
+                            window.setTimeout(() => setConfirmDelete((c) => (c === item.id ? null : c)), 4000);
+                            return;
+                          }
+                          setConfirmDelete(null);
                           await onDeleteSession(item.id);
                           showToast(lang === 'ar' ? 'تم حذف العمل' : 'Session deleted');
                         }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 text-xs bg-zinc-800 text-rose-400 rounded hover:bg-rose-950 cursor-pointer"
+                        className={`inline-flex items-center gap-1 px-2.5 py-1 text-xs rounded cursor-pointer ${
+                          confirmDelete === item.id ? 'bg-rose-600 text-white' : 'bg-zinc-800 text-rose-400 hover:bg-rose-950'
+                        }`}
                       >
                         <Trash2 className="w-3 h-3" />
-                        <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
+                        <span>
+                          {confirmDelete === item.id
+                            ? lang === 'ar'
+                              ? 'متأكدة؟ دوسي تاني'
+                              : 'Sure? Click again'
+                            : lang === 'ar'
+                              ? 'حذف'
+                              : 'Delete'}
+                        </span>
                       </button>
                     </div>
                   </div>

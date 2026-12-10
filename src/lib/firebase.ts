@@ -151,3 +151,40 @@ export async function compressImageToDataUrl(
     reader.readAsDataURL(file);
   });
 }
+
+/**
+ * Firestore keeps each portfolio story in one document (max 1 MiB, and the security rules cap a
+ * single image at 600k characters), so every photo is shrunk until it fits the space left.
+ * Tries smaller quality first, then smaller dimensions; returns null when even a small,
+ * low-quality version would not fit.
+ */
+export async function compressImageToBudget(
+  file: File,
+  maxChars: number,
+  maxDimension = 1800
+): Promise<string | null> {
+  const source = await new Promise<HTMLImageElement>((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Invalid image file'));
+    img.src = url;
+  });
+  const limit = Math.min(maxChars, 590000);
+  for (const dim of [maxDimension, 1500, 1200, 1000, 800]) {
+    const scale = Math.min(1, dim / Math.max(source.width, source.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(source.width * scale));
+    canvas.height = Math.max(1, Math.round(source.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas context unavailable');
+    ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+    for (const q of [0.82, 0.72, 0.62, 0.52, 0.42]) {
+      const webp = canvas.toDataURL('image/webp', q);
+      // Safari without WebP encoding falls back to PNG; use JPEG there
+      const out = webp.startsWith('data:image/webp') ? webp : canvas.toDataURL('image/jpeg', q);
+      if (out.length <= limit) return out;
+    }
+  }
+  return null;
+}
