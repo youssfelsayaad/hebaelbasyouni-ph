@@ -78,13 +78,6 @@ export default function App() {
   const photos = useMemo(() => visible.filter((s) => s.mediaType === 'photo'), [visible]);
   const films = useMemo(() => visible.filter((s) => s.mediaType === 'video'), [visible]);
 
-  // Hero: confirmed-loading photo stories first (featured ones lead), up to six frames.
-  const heroSlides = useMemo(() => {
-    const ok = ready.filter((s) => s.mediaType === 'photo');
-    const pool = ok.length >= 2 ? ok : ready;
-    return [...pool].sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, 6);
-  }, [ready]);
-
   // Every photo frame that is known to load, cover frames first, for the services rows and booking panel.
   const photoFrames = useMemo(
     () =>
@@ -95,14 +88,23 @@ export default function App() {
   );
   const frameStatus = useImageStatus(photoFrames);
   const goodFrames = photoFrames.filter((src) => frameStatus(src) === true);
-  const heroSrcs = new Set(heroSlides.slice(0, 2).map((s) => s.coverImage));
-  const spareFrames = goodFrames.filter((src) => !heroSrcs.has(src));
+  // Hero: featured stories' frames first, interleaved so neighbouring panels show different stories.
+  const heroFrames = useMemo(() => {
+    const stories = ready
+      .filter((s) => s.mediaType === 'photo')
+      .sort((a, b) => Number(b.featured) - Number(a.featured))
+      .map((s) => Array.from(new Set([s.coverImage, ...(s.galleryImages || [])])).filter((src) => frameStatus(src) === true));
+    const out: string[] = [];
+    for (let i = 0; out.length < 12 && stories.some((f) => f[i]); i++) stories.forEach((f) => f[i] && out.push(f[i]));
+    return out.slice(0, 12);
+  }, [ready, frameStatus]);
+  const spareFrames = goodFrames;
   // spread the picks across the pool so neighbouring rows don't show the same story
   const spread = (n: number, offset = 0) =>
     spareFrames.length ? Array.from({ length: n }, (_, i) => spareFrames[(offset + Math.floor((i * spareFrames.length) / n)) % spareFrames.length]) : [];
   const foodFilm = ready.find((s) => s.mediaType === 'video' && s.category === 'editorial')?.coverImage;
   const serviceImages = spread(4, 1).map((src, i) => (i === 3 && foodFilm ? foodFilm : src));
-  const contactImage = spareFrames[spareFrames.length - 2] || spareFrames[0] || heroSlides[0]?.coverImage;
+  const contactImage = spareFrames[spareFrames.length - 2] || spareFrames[0] || goodFrames[0];
 
   const navigate = useCallback(
     (id: string) => {
@@ -216,15 +218,11 @@ export default function App() {
             <Hero
               lang={lang}
               profile={store.profile}
-              slides={heroSlides}
+              frames={heroFrames}
               photoCount={photos.length}
               filmCount={films.length}
               onExplore={() => navigate('work')}
               onFilms={() => navigate('films')}
-              onOpen={(s) => {
-                setStartFrame(0);
-                setSelectedSession(s);
-              }}
             />
 
             <div className="marquee" aria-hidden="true">
