@@ -29,6 +29,10 @@ export const pad2 = (n: number) => String(n).padStart(2, '0');
  * answer, so the site only shows frames that actually load (also covers broken Firestore links).
  */
 const probeCache = new Map<string, boolean>();
+const ratioCache = new Map<string, number>();
+
+/** width / height of an image that has loaded, if known. */
+export const imageRatio = (src: string) => ratioCache.get(src);
 const probeWaiters = new Map<string, Promise<boolean>>();
 
 function probe(src: string): Promise<boolean> {
@@ -39,6 +43,7 @@ function probe(src: string): Promise<boolean> {
       new Promise<boolean>((resolve) => {
         const img = new Image();
         img.onload = () => {
+          if (img.naturalHeight > 0) ratioCache.set(src, img.naturalWidth / img.naturalHeight);
           probeCache.set(src, img.naturalWidth > 0);
           resolve(img.naturalWidth > 0);
         };

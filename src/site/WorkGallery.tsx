@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { motion } from 'motion/react';
 import { Maximize2 } from 'lucide-react';
 import type { Language, PortfolioSession, SessionCategory } from '../types/portfolio';
+import { RevealImage, RevealTitle } from './motion';
 import { CATEGORY_LABELS, EASE, formatSessionDate, pad2, tr, useImageStatus } from './shared';
 
 export type WorkFilter = 'all' | SessionCategory;
@@ -53,17 +54,19 @@ export function WorkGallery({ lang, sessions, filter, onFilter, onOpen }: WorkGa
         <div className="section-head">
           <div>
             <span className="eyebrow">{tr(lang, '01 — المعرض', '01 — Portfolio')}</span>
-            <h2 className="section-title mt-5">
-              {lang === 'ar' ? (
-                <>
-                  لحظات <em>بتفضل</em> معاكي
-                </>
-              ) : (
-                <>
-                  Stories, <em>kept</em> forever
-                </>
-              )}
-            </h2>
+            <RevealTitle
+              lines={[
+                lang === 'ar' ? (
+                  <>
+                    لحظات <em>بتفضل</em> معاكي
+                  </>
+                ) : (
+                  <>
+                    Stories, <em>kept</em> forever
+                  </>
+                ),
+              ]}
+            />
           </div>
           <div className="filters" role="tablist">
             {filters.map((f) => (
@@ -88,14 +91,15 @@ export function WorkGallery({ lang, sessions, filter, onFilter, onOpen }: WorkGa
                 key={src}
                 type="button"
                 className="work-card"
+                data-cursor={tr(lang, 'شوفي', 'View')}
                 onClick={() => onOpen(s, frame)}
-                initial={{ opacity: 0, y: 40 }}
+                initial={{ opacity: 0, y: 60 }}
                 whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true, margin: '-60px' }}
-                transition={{ duration: 0.9, ease: EASE, delay: (i % 3) * 0.08 }}
+                viewport={{ once: true, margin: '-40px' }}
+                transition={{ duration: 1.1, ease: EASE, delay: (i % 3) * 0.08 }}
               >
                 <div className="work-media">
-                  <img src={src} alt={tr(lang, s.titleAr, s.titleEn)} loading="lazy" decoding="async" />
+                  <RevealImage src={src} alt={tr(lang, s.titleAr, s.titleEn)} delay={(i % 3) * 0.08} />
                   <span className="work-view">
                     <Maximize2 className="w-3.5 h-3.5" />
                     {tr(lang, 'افتحي الجلسة', 'Open story')}

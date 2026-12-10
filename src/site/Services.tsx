@@ -1,6 +1,7 @@
 import { motion } from 'motion/react';
 import type { Language } from '../types/portfolio';
 import { EASE, pad2, tr } from './shared';
+import { RevealTitle } from './motion';
 
 interface ServicesProps {
   lang: Language;
@@ -42,17 +43,19 @@ export function Services({ lang, images }: ServicesProps) {
         <div className="section-head">
           <div>
             <span className="eyebrow">{tr(lang, '03 — الخدمات', '03 — Services')}</span>
-            <h2 className="section-title mt-5">
-              {lang === 'ar' ? (
-                <>
-                  إزاي <em>نشتغل</em> سوا
-                </>
-              ) : (
-                <>
-                  Ways to <em>work</em> together
-                </>
-              )}
-            </h2>
+            <RevealTitle
+              lines={[
+                lang === 'ar' ? (
+                  <>
+                    إزاي <em>نشتغل</em> سوا
+                  </>
+                ) : (
+                  <>
+                    Ways to <em>work</em> together
+                  </>
+                ),
+              ]}
+            />
           </div>
           <p>
             {tr(
@@ -68,7 +71,7 @@ export function Services({ lang, images }: ServicesProps) {
             <motion.div
               key={s.en}
               className="service-row"
-              initial={{ opacity: 0, y: 30 }}
+              initial={{ opacity: 0, y: 50 }}
               whileInView={{ opacity: 1, y: 0 }}
               viewport={{ once: true, margin: '-60px' }}
               transition={{ duration: 0.9, ease: EASE, delay: i * 0.05 }}

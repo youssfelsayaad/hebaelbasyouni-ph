@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useScroll, useTransform, type MotionValue } from 'motion/react';
+import { AnimatePresence, motion, useMotionValue, useScroll, useSpring, useTransform, type MotionValue } from 'motion/react';
+import { CountUp } from './motion';
 import { ArrowRight, Play } from 'lucide-react';
 import type { Language, StudioProfile } from '../types/portfolio';
-import { EASE, pad2, tr } from './shared';
+import { EASE, tr } from './shared';
 
 interface HeroProps {
   lang: Language;
@@ -18,9 +19,15 @@ interface HeroProps {
 const STEP_MS = 2400; // one panel changes every step, so each panel holds ~3 steps
 
 /** One tall panel of the triptych; crossfades to its next frame with a slow push-in. */
-function Panel({ src, index, y }: { src?: string; index: number; y: MotionValue<number> }) {
+function Panel({ src, index, y, x }: { src?: string; index: number; y: MotionValue<number>; x: MotionValue<number> }) {
   return (
-    <motion.div className="hero-panel" style={{ y }}>
+    <motion.div
+      className="hero-panel"
+      style={{ y, x }}
+      initial={{ clipPath: 'inset(100% 0% 0% 0%)' }}
+      animate={{ clipPath: 'inset(0% 0% 0% 0%)' }}
+      transition={{ duration: 1.5, ease: EASE, delay: 0.15 + Math.abs(index - 1) * 0.18 }}
+    >
       <AnimatePresence initial={false}>
         {src && (
           <motion.img
@@ -49,6 +56,24 @@ export function Hero({ lang, profile, frames, photoCount, filmCount, onExplore, 
   const yMid = useTransform(scrollY, [0, 900], [0, 180]);
   const copyY = useTransform(scrollY, [0, 700], [0, -60]);
   const copyOpacity = useTransform(scrollY, [0, 500], [1, 0]);
+  const copyScale = useTransform(scrollY, [0, 700], [1, 0.92]);
+  // the panels lean away from the pointer for a little depth
+  const px = useSpring(useMotionValue(0), { stiffness: 60, damping: 20 });
+  const py = useSpring(useMotionValue(0), { stiffness: 60, damping: 20 });
+  const pxSide = useTransform(px, (v) => v * 18);
+  const pxMid = useTransform(px, (v) => v * -12);
+  const ySideAll = useTransform([ySide, py], ([a, b]) => (a as number) + (b as number) * 14);
+  const yMidAll = useTransform([yMid, py], ([a, b]) => (a as number) - (b as number) * 10);
+
+  useEffect(() => {
+    if (!window.matchMedia('(pointer: fine)').matches) return;
+    const onMove = (e: PointerEvent) => {
+      px.set(e.clientX / window.innerWidth - 0.5);
+      py.set(e.clientY / window.innerHeight - 0.5);
+    };
+    window.addEventListener('pointermove', onMove, { passive: true });
+    return () => window.removeEventListener('pointermove', onMove);
+  }, [px, py]);
 
   useEffect(() => {
     if (n < 4) return;
@@ -71,9 +96,9 @@ export function Hero({ lang, profile, frames, photoCount, filmCount, onExplore, 
   return (
     <section id="top" className="hero">
       <div className="hero-panels" aria-hidden="true">
-        <Panel src={frameFor(0)} index={0} y={ySide} />
-        <Panel src={frameFor(1)} index={1} y={yMid} />
-        <Panel src={frameFor(2)} index={2} y={ySide} />
+        <Panel src={frameFor(0)} index={0} y={ySideAll} x={pxSide} />
+        <Panel src={frameFor(1)} index={1} y={yMidAll} x={pxMid} />
+        <Panel src={frameFor(2)} index={2} y={ySideAll} x={pxSide} />
       </div>
       <div className="hero-mobile-bg" aria-hidden="true">
         <AnimatePresence initial={false}>
@@ -92,7 +117,7 @@ export function Hero({ lang, profile, frames, photoCount, filmCount, onExplore, 
       </div>
       <div className="hero-shade" aria-hidden="true" />
 
-      <motion.div className="hero-copy wrap" style={{ y: copyY, opacity: copyOpacity }}>
+      <motion.div className="hero-copy wrap" style={{ y: copyY, opacity: copyOpacity, scale: copyScale }}>
         {profile.heroImageUrl && (
           <motion.figure
             className="hero-portrait"
@@ -116,7 +141,11 @@ export function Hero({ lang, profile, frames, photoCount, filmCount, onExplore, 
 
         <h1 className="hero-name">
           <span className="line">
-            <motion.span initial={{ y: '110%' }} animate={{ y: 0 }} transition={{ duration: 1.2, ease: EASE, delay: 0.6 }}>
+            <motion.span
+              initial={{ y: '110%', filter: 'blur(8px)' }}
+              animate={{ y: 0, filter: 'blur(0px)' }}
+              transition={{ duration: 1.3, ease: EASE, delay: 0.6 }}
+            >
               {first}
             </motion.span>
           </span>
@@ -124,9 +153,9 @@ export function Hero({ lang, profile, frames, photoCount, filmCount, onExplore, 
             <span className="line">
               <motion.span
                 className="italic"
-                initial={{ y: '110%' }}
-                animate={{ y: 0 }}
-                transition={{ duration: 1.2, ease: EASE, delay: 0.72 }}
+                initial={{ y: '110%', filter: 'blur(8px)' }}
+                animate={{ y: 0, filter: 'blur(0px)' }}
+                transition={{ duration: 1.3, ease: EASE, delay: 0.75 }}
               >
                 {surname}
               </motion.span>
@@ -170,7 +199,7 @@ export function Hero({ lang, profile, frames, photoCount, filmCount, onExplore, 
         transition={{ duration: 1, delay: 1.3 }}
       >
         <span className="tabular-nums">
-          {pad2(photoCount)} {tr(lang, 'جلسة', 'stories')} · {pad2(filmCount)} {tr(lang, 'فيلم', 'films')}
+          <CountUp to={photoCount} /> {tr(lang, 'جلسة', 'stories')} · <CountUp to={filmCount} /> {tr(lang, 'فيلم', 'films')}
         </span>
         <span className="hero-cue">
           <i />

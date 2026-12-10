@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Facebook, Instagram, Play } from 'lucide-react';
 import type { Language, PortfolioSession } from '../types/portfolio';
 import { EASE, pad2, tr } from './shared';
+import { RevealTitle } from './motion';
 
 interface FilmsRailProps {
   lang: Language;
@@ -30,17 +31,19 @@ export function FilmsRail({ lang, films, instagramUrl, facebookUrl, onOpen }: Fi
         <div className="section-head">
           <div>
             <span className="eyebrow">{tr(lang, '02 — الأفلام والريلز', '02 — Films & reels')}</span>
-            <h2 className="section-title mt-5">
-              {lang === 'ar' ? (
-                <>
-                  الحكاية <em>بتتحرك</em>
-                </>
-              ) : (
-                <>
-                  Moments, <em>in motion</em>
-                </>
-              )}
-            </h2>
+            <RevealTitle
+              lines={[
+                lang === 'ar' ? (
+                  <>
+                    الحكاية <em>بتتحرك</em>
+                  </>
+                ) : (
+                  <>
+                    Moments, <em>in motion</em>
+                  </>
+                ),
+              ]}
+            />
           </div>
           <div className="flex items-center gap-3">
             <a href={instagramUrl} target="_blank" rel="noopener noreferrer" className="icon-btn" aria-label="Instagram">
@@ -68,11 +71,12 @@ export function FilmsRail({ lang, films, instagramUrl, facebookUrl, onOpen }: Fi
             key={f.id}
             type="button"
             className="film-card"
+            data-cursor={tr(lang, 'شغّلي', 'Play')}
             onClick={() => onOpen(f)}
-            initial={{ opacity: 0, y: 40 }}
-            whileInView={{ opacity: 1, y: 0 }}
+            initial={{ opacity: 0, y: 80, rotate: lang === 'ar' ? -3 : 3 }}
+            whileInView={{ opacity: 1, y: 0, rotate: 0 }}
             viewport={{ once: true, margin: '-40px' }}
-            transition={{ duration: 0.9, ease: EASE, delay: Math.min(i, 4) * 0.07 }}
+            transition={{ duration: 1.1, ease: EASE, delay: Math.min(i, 4) * 0.09 }}
           >
             <div className="film-media">
               <img src={f.coverImage} alt={tr(lang, f.titleAr, f.titleEn)} loading="lazy" decoding="async" />

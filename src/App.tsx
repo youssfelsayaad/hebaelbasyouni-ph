@@ -13,7 +13,10 @@ import { Lightbox } from './site/Lightbox';
 import { Services } from './site/Services';
 import { SiteHeader } from './site/SiteHeader';
 import { WorkGallery, type WorkFilter } from './site/WorkGallery';
-import { EASE, tr, useImageStatus, useVisibleSessions, type Theme } from './site/shared';
+import { EASE, imageRatio, tr, useImageStatus, useVisibleSessions, type Theme } from './site/shared';
+import { StoryBand } from './site/StoryBand';
+import { Cursor } from './site/Cursor';
+import { VelocityMarquee } from './site/motion';
 import type { Language, PortfolioSession } from './types/portfolio';
 
 const MARQUEE_AR = ['أفراح', 'كتب كتاب', 'سيشن عروسة', 'خطوبة', 'ريلز سينمائية', 'تصوير طعام'];
@@ -103,6 +106,8 @@ export default function App() {
   const spread = (n: number, offset = 0) =>
     spareFrames.length ? Array.from({ length: n }, (_, i) => spareFrames[(offset + Math.floor((i * spareFrames.length) / n)) % spareFrames.length]) : [];
   const foodFilm = ready.find((s) => s.mediaType === 'video' && s.category === 'editorial')?.coverImage;
+  // the cinematic band wants a wide frame; fall back to the last portrait one
+  const bandImage = goodFrames.find((src) => (imageRatio(src) ?? 0) > 1.25) || goodFrames[goodFrames.length - 1];
   const serviceImages = spread(4, 1).map((src, i) => (i === 3 && foodFilm ? foodFilm : src));
   const contactImage = spareFrames[spareFrames.length - 2] || spareFrames[0] || goodFrames[0];
 
@@ -143,6 +148,7 @@ export default function App() {
         sessions={visible}
       />
       <div className="grain" aria-hidden="true" />
+      <Cursor />
       <motion.div className="progress-bar" style={{ scaleX: progress }} aria-hidden="true" />
 
       <AnimatePresence>
@@ -226,17 +232,15 @@ export default function App() {
             />
 
             <div className="marquee" aria-hidden="true">
-              <div className="marquee-track">
-                {[0, 1].map((k) => (
-                  <div key={k} className="flex gap-12">
-                    {[...(lang === 'ar' ? MARQUEE_AR : MARQUEE_EN), ...(lang === 'ar' ? MARQUEE_AR : MARQUEE_EN)].map((w, i) => (
-                      <span key={`${k}-${i}`} className="marquee-item">
-                        {w}
-                      </span>
-                    ))}
-                  </div>
-                ))}
-              </div>
+              <VelocityMarquee rtl={lang === 'ar'}>
+                <div className="flex gap-12 pe-12">
+                  {[...(lang === 'ar' ? MARQUEE_AR : MARQUEE_EN), ...(lang === 'ar' ? MARQUEE_AR : MARQUEE_EN)].map((w, i) => (
+                    <span key={i} className="marquee-item">
+                      {w}
+                    </span>
+                  ))}
+                </div>
+              </VelocityMarquee>
             </div>
 
             <WorkGallery
@@ -249,6 +253,8 @@ export default function App() {
                 setSelectedSession(s);
               }}
             />
+
+            <StoryBand lang={lang} image={bandImage} />
 
             <FilmsRail
               lang={lang}

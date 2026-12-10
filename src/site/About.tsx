@@ -3,6 +3,7 @@ import { motion } from 'motion/react';
 import { Camera, Instagram } from 'lucide-react';
 import type { Language, StudioProfile } from '../types/portfolio';
 import { EASE, pad2, tr } from './shared';
+import { CountUp } from './motion';
 
 interface AboutProps {
   lang: Language;
@@ -80,11 +81,15 @@ export function About({ lang, profile, photoCount, filmCount, isAdmin, onUploadP
 
           <div className="stat-row">
             <div>
-              <strong className="tabular-nums">{pad2(photoCount)}</strong>
+              <strong className="tabular-nums">
+                <CountUp to={photoCount} />
+              </strong>
               <span>{tr(lang, 'جلسة في المعرض', 'Stories in the portfolio')}</span>
             </div>
             <div>
-              <strong className="tabular-nums">{pad2(filmCount)}</strong>
+              <strong className="tabular-nums">
+                <CountUp to={filmCount} />
+              </strong>
               <span>{tr(lang, 'فيلم وريل', 'Films & reels')}</span>
             </div>
             <div>
