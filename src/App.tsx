@@ -1,29 +1,50 @@
-import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion, useScroll, useSpring } from 'motion/react';
 import { AdminDashboard } from './components/AdminDashboard';
-import { BookingContactSection } from './components/BookingContactSection';
-import { CinemaShowcaseBand } from './components/CinemaShowcaseBand';
-import { HeroSection } from './components/HeroSection';
-import { InteractiveDeckSection } from './components/InteractiveDeckSection';
-import { MarqueeRibbon } from './components/MarqueeRibbon';
-import { Navbar } from './components/Navbar';
-import { PortfolioGallery } from './components/PortfolioGallery';
 import { SeoHelmet } from './components/SeoHelmet';
-import { SessionLightbox } from './components/SessionLightbox';
 import { usePortfolioStore } from './hooks/usePortfolioStore';
 import { compressImageToDataUrl } from './lib/firebase';
-import type { Language, MediaType, PortfolioSession } from './types/portfolio';
+import { About, Process } from './site/About';
+import { Contact } from './site/Contact';
+import { FilmsRail } from './site/FilmsRail';
+import { Footer } from './site/Footer';
+import { Hero } from './site/Hero';
+import { Lightbox } from './site/Lightbox';
+import { Services } from './site/Services';
+import { SiteHeader } from './site/SiteHeader';
+import { WorkGallery, type WorkFilter } from './site/WorkGallery';
+import { EASE, tr, useImageStatus, useVisibleSessions, type Theme } from './site/shared';
+import type { Language, PortfolioSession } from './types/portfolio';
+
+const MARQUEE_AR = ['أفراح', 'كتب كتاب', 'سيشن عروسة', 'خطوبة', 'ريلز سينمائية', 'تصوير طعام'];
+const MARQUEE_EN = ['Weddings', 'Katb Ketab', 'Bridal portraits', 'Engagements', 'Cinema reels', 'Food stories'];
+
+function readTheme(): Theme {
+  try {
+    const saved = localStorage.getItem('heba-theme');
+    if (saved === 'light' || saved === 'dark') return saved;
+  } catch {
+    /* storage blocked */
+  }
+  return 'dark';
+}
 
 export default function App() {
   const [lang, setLang] = useState<Language>('ar');
+  const [theme, setTheme] = useState<Theme>(readTheme);
   const [activeView, setActiveView] = useState<'home' | 'admin'>(() =>
     window.location.hash === '#admin' ? 'admin' : 'home'
   );
-  const [mediaFilter, setMediaFilter] = useState<'all' | MediaType>('all');
+  const [filter, setFilter] = useState<WorkFilter>('all');
   const [selectedSession, setSelectedSession] = useState<PortfolioSession | null>(null);
-  const [showOpeningShutter, setShowOpeningShutter] = useState(true);
+  const [startFrame, setStartFrame] = useState(0);
+  const [intro, setIntro] = useState(true);
 
   const store = usePortfolioStore();
+  const { visible, ready } = useVisibleSessions(store.sessions);
+
+  const { scrollYProgress } = useScroll();
+  const progress = useSpring(scrollYProgress, { stiffness: 120, damping: 30, mass: 0.3 });
 
   useEffect(() => {
     document.documentElement.lang = lang;
@@ -31,226 +52,239 @@ export default function App() {
   }, [lang]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => setShowOpeningShutter(false), 950);
-    return () => window.clearTimeout(timer);
+    document.documentElement.dataset.theme = theme;
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#0c0a08' : '#f6f1e9');
+    try {
+      localStorage.setItem('heba-theme', theme);
+    } catch {
+      /* storage blocked */
+    }
+  }, [theme]);
+
+  useEffect(() => {
+    const t = window.setTimeout(() => setIntro(false), 1100);
+    return () => window.clearTimeout(t);
   }, []);
 
   useEffect(() => {
-    const onHashChange = () => {
-      if (window.location.hash === '#admin') {
-        setActiveView('admin');
-      }
+    const onHash = () => {
+      if (window.location.hash === '#admin') setActiveView('admin');
     };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const videoReels = useMemo(
-    () => store.sessions.filter((s) => s.mediaType === 'video'),
-    [store.sessions]
+  const photos = useMemo(() => visible.filter((s) => s.mediaType === 'photo'), [visible]);
+  const films = useMemo(() => visible.filter((s) => s.mediaType === 'video'), [visible]);
+
+  // Hero: confirmed-loading photo stories first (featured ones lead), up to six frames.
+  const heroSlides = useMemo(() => {
+    const ok = ready.filter((s) => s.mediaType === 'photo');
+    const pool = ok.length >= 2 ? ok : ready;
+    return [...pool].sort((a, b) => Number(b.featured) - Number(a.featured)).slice(0, 6);
+  }, [ready]);
+
+  // Every photo frame that is known to load, cover frames first, for the services rows and booking panel.
+  const photoFrames = useMemo(
+    () =>
+      ready
+        .filter((s) => s.mediaType === 'photo')
+        .flatMap((s) => Array.from(new Set([s.coverImage, ...(s.galleryImages || [])].filter(Boolean)))),
+    [ready]
+  );
+  const frameStatus = useImageStatus(photoFrames);
+  const goodFrames = photoFrames.filter((src) => frameStatus(src) === true);
+  const heroSrcs = new Set(heroSlides.slice(0, 2).map((s) => s.coverImage));
+  const spareFrames = goodFrames.filter((src) => !heroSrcs.has(src));
+  // spread the picks across the pool so neighbouring rows don't show the same story
+  const spread = (n: number, offset = 0) =>
+    spareFrames.length ? Array.from({ length: n }, (_, i) => spareFrames[(offset + Math.floor((i * spareFrames.length) / n)) % spareFrames.length]) : [];
+  const foodFilm = ready.find((s) => s.mediaType === 'video' && s.category === 'editorial')?.coverImage;
+  const serviceImages = spread(4, 1).map((src, i) => (i === 3 && foodFilm ? foodFilm : src));
+  const contactImage = spareFrames[spareFrames.length - 2] || spareFrames[0] || heroSlides[0]?.coverImage;
+
+  const navigate = useCallback(
+    (id: string) => {
+      if (activeView !== 'home') {
+        setActiveView('home');
+        window.history.replaceState(null, '', '#top');
+        window.setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }), 80);
+        return;
+      }
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    },
+    [activeView]
   );
 
-  const handleNavigateSection = (sectionId: string) => {
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
-  const handleSwitchView = (view: 'home' | 'admin') => {
+  const switchView = (view: 'home' | 'admin') => {
     setActiveView(view);
-    if (view === 'admin') {
-      window.history.replaceState(null, '', '#admin');
-      window.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      window.history.replaceState(null, '', '#top');
-    }
+    window.history.replaceState(null, '', view === 'admin' ? '#admin' : '#top');
+    window.scrollTo({ top: 0 });
   };
 
-  const handleQuickUploadHero = async (file: File) => {
+  const uploadPortrait = async (file: File) => {
     const dataUrl = await compressImageToDataUrl(file, 1400, 0.84);
-    await store.saveStudioProfile({
-      ...store.profile,
-      heroImageUrl: dataUrl,
-    });
+    await store.saveStudioProfile({ ...store.profile, heroImageUrl: dataUrl });
   };
+
+  const closeLightbox = useCallback(() => setSelectedSession(null), []);
 
   return (
-    <div className="min-h-screen bg-[#050505] text-[#FAFAFA] flex flex-col">
+    <div className="site">
       <SeoHelmet
         lang={lang}
         activeView={activeView}
-        mediaFilter={mediaFilter}
+        mediaFilter={filter === 'all' ? 'all' : 'photo'}
         profile={store.profile}
         selectedSession={selectedSession}
-        sessions={store.sessions}
+        sessions={visible}
       />
+      <div className="grain" aria-hidden="true" />
+      <motion.div className="progress-bar" style={{ scaleX: progress }} aria-hidden="true" />
+
       <AnimatePresence>
-        {showOpeningShutter && (
+        {intro && (
           <motion.div
-            initial={{ opacity: 1 }}
-            exit={{ opacity: 0, transition: { duration: 0.45, ease: [0.16, 1, 0.3, 1] } }}
-            onClick={() => setShowOpeningShutter(false)}
-            className="fixed inset-0 z-50 bg-[#050505] flex flex-col items-center justify-center pointer-events-none"
+            className="fixed inset-0 z-[95] flex flex-col items-center justify-center bg-[var(--bg)]"
+            exit={{ clipPath: 'inset(0 0 100% 0)' }}
+            transition={{ duration: 0.9, ease: EASE }}
+            onClick={() => setIntro(false)}
           >
-            <motion.p
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.45 }}
-              className="font-display text-3xl sm:text-5xl font-semibold text-[#FAFAFA] tracking-tight"
+            <motion.span
+              className="font-display text-4xl sm:text-6xl"
+              initial={{ opacity: 0, y: 14, filter: 'blur(6px)' }}
+              animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
+              transition={{ duration: 0.8, ease: EASE }}
             >
-              {lang === 'ar' ? store.profile.nameAr : store.profile.nameEn}
-            </motion.p>
-            <motion.div
+              {tr(lang, store.profile.nameAr, store.profile.nameEn)}
+            </motion.span>
+            <motion.span
+              className="block h-px w-40 bg-[var(--accent)] mt-5 origin-center"
               initial={{ scaleX: 0 }}
               animate={{ scaleX: 1 }}
-              transition={{ duration: 0.65, ease: [0.16, 1, 0.3, 1] }}
-              className="w-32 h-[1px] bg-[#E5B84B] mt-3 origin-center"
+              transition={{ duration: 0.9, ease: EASE, delay: 0.15 }}
             />
           </motion.div>
         )}
       </AnimatePresence>
 
-      <Navbar
+      <SiteHeader
         lang={lang}
-        brandName={lang === 'ar' ? store.profile.nameAr : store.profile.nameEn}
-        activeView={activeView}
-        onNavigateSection={handleNavigateSection}
-        onSwitchView={handleSwitchView}
+        theme={theme}
+        nameAr={store.profile.nameAr}
+        nameEn={store.profile.nameEn}
+        solid={activeView === 'admin'}
+        onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
+        onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+        onNavigate={navigate}
+        onHome={() => {
+          if (activeView !== 'home') switchView('home');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }}
       />
 
-      <main className="flex-1">
+      <main>
         {activeView === 'admin' ? (
-          <AdminDashboard
-            lang={lang}
-            user={store.user}
-            authReady={store.authReady}
-            isAdmin={store.isAdmin}
-            sessions={store.sessions}
-            hasFirestoreSessions={store.hasFirestoreSessions}
-            profile={store.profile}
-            inquiries={store.inquiries}
-            adminEmails={store.adminEmails}
-            balanceStats={store.balanceStats}
-            syncing={store.syncing}
-            onBackToSite={() => handleSwitchView('home')}
-            onBulkImportInstagram={store.bulkImportInstagramInput}
-            onClearAllSessions={store.clearAllSessions}
-            onSaveSession={store.saveSession}
-            onDeleteSession={store.deleteSession}
-            onSaveProfile={store.saveStudioProfile}
-            onUpdateInquiryStatus={store.updateInquiryStatus}
-            onDeleteInquiry={store.deleteInquiry}
-            onAddAdminEmail={store.addAdminEmail}
-            onRemoveAdminEmail={store.removeAdminEmail}
-          />
+          <div className="dark bg-[#050505] text-[#FAFAFA] pt-[76px] min-h-screen">
+            <AdminDashboard
+              lang={lang}
+              user={store.user}
+              authReady={store.authReady}
+              isAdmin={store.isAdmin}
+              sessions={store.sessions}
+              hasFirestoreSessions={store.hasFirestoreSessions}
+              profile={store.profile}
+              inquiries={store.inquiries}
+              adminEmails={store.adminEmails}
+              balanceStats={store.balanceStats}
+              syncing={store.syncing}
+              onBackToSite={() => switchView('home')}
+              onBulkImportInstagram={store.bulkImportInstagramInput}
+              onClearAllSessions={store.clearAllSessions}
+              onSaveSession={store.saveSession}
+              onDeleteSession={store.deleteSession}
+              onSaveProfile={store.saveStudioProfile}
+              onUpdateInquiryStatus={store.updateInquiryStatus}
+              onDeleteInquiry={store.deleteInquiry}
+              onAddAdminEmail={store.addAdminEmail}
+              onRemoveAdminEmail={store.removeAdminEmail}
+            />
+          </div>
         ) : (
           <>
-            <HeroSection
+            <Hero
               lang={lang}
-              onToggleLang={() => setLang((prev) => (prev === 'ar' ? 'en' : 'ar'))}
               profile={store.profile}
-              balanceStats={store.balanceStats}
+              slides={heroSlides}
+              photoCount={photos.length}
+              filmCount={films.length}
+              onExplore={() => navigate('work')}
+              onFilms={() => navigate('films')}
+              onOpen={(s) => {
+                setStartFrame(0);
+                setSelectedSession(s);
+              }}
+            />
+
+            <div className="marquee" aria-hidden="true">
+              <div className="marquee-track">
+                {[0, 1].map((k) => (
+                  <div key={k} className="flex gap-12">
+                    {[...(lang === 'ar' ? MARQUEE_AR : MARQUEE_EN), ...(lang === 'ar' ? MARQUEE_AR : MARQUEE_EN)].map((w, i) => (
+                      <span key={`${k}-${i}`} className="marquee-item">
+                        {w}
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <WorkGallery
+              lang={lang}
+              sessions={visible}
+              filter={filter}
+              onFilter={setFilter}
+              onOpen={(s, frame) => {
+                setStartFrame(frame ?? 0);
+                setSelectedSession(s);
+              }}
+            />
+
+            <FilmsRail
+              lang={lang}
+              films={films}
+              instagramUrl={store.profile.instagramUrl}
+              facebookUrl={store.profile.facebookUrl}
+              onOpen={(s) => {
+                setStartFrame(0);
+                setSelectedSession(s);
+              }}
+            />
+
+            <Services lang={lang} images={serviceImages} />
+            <Process lang={lang} />
+
+            <About
+              lang={lang}
+              profile={store.profile}
+              photoCount={photos.length}
+              filmCount={films.length}
               isAdmin={store.isAdmin}
-              onQuickUploadHero={handleQuickUploadHero}
-              onOpenAdmin={() => handleSwitchView('admin')}
-              onExploreGallery={() => {
-                setMediaFilter('all');
-                handleNavigateSection('gallery');
-              }}
-              onExploreReels={() => {
-                setMediaFilter('video');
-                handleNavigateSection('reels');
-              }}
+              onUploadPortrait={uploadPortrait}
             />
 
-            <MarqueeRibbon lang={lang} handle={store.profile.handle} />
-
-            <CinemaShowcaseBand
-              lang={lang}
-              reels={videoReels}
-              instagramUrl={store.profile.instagramUrl}
-              facebookUrl={store.profile.facebookUrl}
-              onSelectSession={setSelectedSession}
-              onViewAllReels={() => {
-                setMediaFilter('video');
-                handleNavigateSection('gallery');
-              }}
-              onOpenAdmin={() => handleSwitchView('admin')}
-            />
-
-            <PortfolioGallery
-              lang={lang}
-              sessions={store.sessions}
-              instagramUrl={store.profile.instagramUrl}
-              facebookUrl={store.profile.facebookUrl}
-              mediaFilter={mediaFilter}
-              onChangeMediaFilter={setMediaFilter}
-              onSelectSession={setSelectedSession}
-              onOpenAdmin={() => handleSwitchView('admin')}
-            />
-
-            <InteractiveDeckSection
-              lang={lang}
-              sessions={store.sessions}
-              instagramUrl={store.profile.instagramUrl}
-              onSelectSession={setSelectedSession}
-            />
-
-            <BookingContactSection
-              lang={lang}
-              profile={store.profile}
-              onSubmitInquiry={store.submitBookingInquiry}
-            />
+            <Contact lang={lang} profile={store.profile} image={contactImage} onSubmitInquiry={store.submitBookingInquiry} />
           </>
         )}
       </main>
 
-      <footer className="border-t border-zinc-800/80 bg-[#050505] py-8 px-5 sm:px-8">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-zinc-500">
-          <div className="flex items-center gap-3">
-            <span className="font-display text-base text-zinc-200">
-              {lang === 'ar' ? store.profile.nameAr : store.profile.nameEn}
-            </span>
-            <span aria-hidden="true">·</span>
-            <span className="font-mono-tech">{store.profile.handle}</span>
-          </div>
+      {activeView === 'home' && (
+        <Footer lang={lang} profile={store.profile} onAdmin={() => switchView('admin')} onNavigate={navigate} />
+      )}
 
-          <div className="flex items-center gap-6">
-            <a
-              href={store.profile.instagramUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="hover:text-[#E5B84B] transition-colors"
-            >
-              Instagram
-            </a>
-            {store.profile.facebookUrl && (
-              <a
-                href={store.profile.facebookUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="hover:text-[#E5B84B] transition-colors"
-              >
-                Facebook
-              </a>
-            )}
-            <button
-              type="button"
-              onClick={() => handleSwitchView('admin')}
-              className="hover:text-[#E5B84B] transition-colors cursor-pointer"
-            >
-              {lang === 'ar' ? 'لوحة الأدمن' : 'Studio Admin'}
-            </button>
-          </div>
-        </div>
-      </footer>
-
-      <SessionLightbox
-        lang={lang}
-        session={selectedSession}
-        onClose={() => setSelectedSession(null)}
-      />
+      <Lightbox lang={lang} session={selectedSession} startFrame={startFrame} onClose={closeLightbox} onBook={() => navigate('contact')} />
     </div>
   );
 }

@@ -15,7 +15,7 @@ interface SeoHelmetProps {
   sessions: PortfolioSession[];
 }
 
-const DEFAULT_OG_PATH = '/heba-media/story-1741657867966283-0.jpg';
+const DEFAULT_OG_PATH = '/heba-media/story-1475693581229381-0.jpg';
 
 function resolvePublicImageUrl(candidate: string | undefined, origin: string): string {
   const trimmed = (candidate || '').trim();
