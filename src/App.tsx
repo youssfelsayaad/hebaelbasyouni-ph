@@ -81,26 +81,43 @@ export default function App() {
   const photos = useMemo(() => visible.filter((s) => s.mediaType === 'photo'), [visible]);
   const films = useMemo(() => visible.filter((s) => s.mediaType === 'video'), [visible]);
 
-  // Every photo frame that is known to load, cover frames first, for the services rows and booking panel.
+  // Every photo frame of every story; probed once so we only ever show frames that load.
   const photoFrames = useMemo(
     () =>
-      ready
+      store.sessions
         .filter((s) => s.mediaType === 'photo')
         .flatMap((s) => Array.from(new Set([s.coverImage, ...(s.galleryImages || [])].filter(Boolean)))),
-    [ready]
+    [store.sessions]
   );
   const frameStatus = useImageStatus(photoFrames);
   const goodFrames = photoFrames.filter((src) => frameStatus(src) === true);
+  // Wait until every frame has answered, so the hero starts with its final, distinct set
+  // instead of repeating the first frame that happened to load.
+  const framesSettled = photoFrames.every((src) => frameStatus(src) !== undefined);
   // Hero: featured stories' frames first, interleaved so neighbouring panels show different stories.
   const heroFrames = useMemo(() => {
-    const stories = ready
+    if (!framesSettled) return [];
+    const stories = store.sessions
       .filter((s) => s.mediaType === 'photo')
       .sort((a, b) => Number(b.featured) - Number(a.featured))
-      .map((s) => Array.from(new Set([s.coverImage, ...(s.galleryImages || [])])).filter((src) => frameStatus(src) === true));
-    const out: string[] = [];
-    for (let i = 0; out.length < 12 && stories.some((f) => f[i]); i++) stories.forEach((f) => f[i] && out.push(f[i]));
-    return out.slice(0, 12);
-  }, [ready, frameStatus]);
+      .map((s) => Array.from(new Set([s.coverImage, ...(s.galleryImages || [])])).filter((src) => frameStatus(src) === true))
+      .filter((f) => f.length);
+    // The panels change one at a time, so what is on screen is always three neighbours in this
+    // list: pick each next frame from a story that isn't among the previous two whenever possible.
+    const queues = stories.map((f) => [...f]);
+    const out: { src: string; story: number }[] = [];
+    while (out.length < 12 && queues.some((q) => q.length)) {
+      const recent = new Set(out.slice(-2).map((o) => o.story));
+      const order = queues
+        .map((q, story) => ({ q, story }))
+        .filter(({ q }) => q.length)
+        .sort((a, b) => Number(recent.has(a.story)) - Number(recent.has(b.story)) || b.q.length - a.q.length);
+      const pick = order[0];
+      out.push({ src: pick.q.shift()!, story: pick.story });
+    }
+    return out.map((o) => o.src);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store.sessions, framesSettled]);
   const spareFrames = goodFrames;
   // spread the picks across the pool so neighbouring rows don't show the same story
   const spread = (n: number, offset = 0) =>
@@ -182,6 +199,7 @@ export default function App() {
         theme={theme}
         nameAr={store.profile.nameAr}
         nameEn={store.profile.nameEn}
+        portrait={store.profile.heroImageUrl}
         solid={activeView === 'admin'}
         onToggleLang={() => setLang((l) => (l === 'ar' ? 'en' : 'ar'))}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}

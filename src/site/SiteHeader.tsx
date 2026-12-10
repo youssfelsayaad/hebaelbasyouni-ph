@@ -9,6 +9,7 @@ interface SiteHeaderProps {
   theme: Theme;
   nameAr: string;
   nameEn: string;
+  portrait?: string;
   solid?: boolean;
   onToggleLang: () => void;
   onToggleTheme: () => void;
@@ -21,6 +22,7 @@ export function SiteHeader({
   theme,
   nameAr,
   nameEn,
+  portrait,
   solid,
   onToggleLang,
   onToggleTheme,
@@ -61,7 +63,13 @@ export function SiteHeader({
       <header className={`site-header on-hero ${scrolled || solid ? 'is-solid' : ''}`}>
         <div className="wrap bar">
           <button type="button" onClick={onHome} className="brand cursor-pointer" aria-label={nameEn}>
-            <span className="brand-mark">HE</span>
+            {portrait ? (
+              <span className="brand-mark brand-photo">
+                <img src={portrait} alt="" />
+              </span>
+            ) : (
+              <span className="brand-mark">HE</span>
+            )}
             <span className="text-start">
               <span className="brand-name">{tr(lang, nameAr, nameEn)}</span>
               <span className="brand-sub">Photography · Films</span>
@@ -120,7 +128,13 @@ export function SiteHeader({
           >
             <div className="wrap bar flex items-center justify-between h-[76px]">
               <span className="brand">
-                <span className="brand-mark">HE</span>
+                {portrait ? (
+              <span className="brand-mark brand-photo">
+                <img src={portrait} alt="" />
+              </span>
+            ) : (
+              <span className="brand-mark">HE</span>
+            )}
                 <span className="brand-name">{tr(lang, nameAr, nameEn)}</span>
               </span>
               <button type="button" className="icon-btn" onClick={() => setOpen(false)} aria-label="Close">
