@@ -29,10 +29,10 @@ const SERVICES = [
     dEn: 'Streets, gardens or a place that means something to you, with gentle direction that keeps every frame natural.',
   },
   {
-    ar: 'ريلز وتصوير طعام',
-    en: 'Reels & food',
-    dAr: 'ريلز عمودية جاهزة للسوشيال وتصوير أكل ومنتجات للمطاعم والبراندات بإضاءة دافية وحركة مدروسة.',
-    dEn: 'Vertical reels ready for social, plus food and product stories for restaurants and brands, in warm light.',
+    ar: 'ريلز سينمائية',
+    en: 'Cinematic reels',
+    dAr: 'ريلز عمودية جاهزة للسوشيال لفرحك أو سيشنك أو البراند بتاعك، بإضاءة دافية وحركة مدروسة.',
+    dEn: 'Vertical reels ready for social, for your wedding, your session or your brand, in warm light and considered motion.',
   },
 ];
 

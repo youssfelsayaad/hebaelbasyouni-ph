@@ -19,8 +19,8 @@ import { Cursor } from './site/Cursor';
 import { VelocityMarquee } from './site/motion';
 import type { Language, PortfolioSession } from './types/portfolio';
 
-const MARQUEE_AR = ['أفراح', 'كتب كتاب', 'سيشن عروسة', 'خطوبة', 'ريلز سينمائية', 'تصوير طعام'];
-const MARQUEE_EN = ['Weddings', 'Katb Ketab', 'Bridal portraits', 'Engagements', 'Cinema reels', 'Food stories'];
+const MARQUEE_AR = ['أفراح', 'كتب كتاب', 'سيشن عروسة', 'خطوبة', 'ريلز سينمائية', 'بورتريه'];
+const MARQUEE_EN = ['Weddings', 'Katb Ketab', 'Bridal portraits', 'Engagements', 'Cinema reels', 'Portraits'];
 
 function readTheme(): Theme {
   try {

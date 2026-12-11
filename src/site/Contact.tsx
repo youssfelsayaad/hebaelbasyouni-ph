@@ -21,7 +21,7 @@ const TYPES = [
   { id: 'wedding', ar: 'فرح / كتب كتاب', en: 'Wedding' },
   { id: 'engagement', ar: 'خطوبة', en: 'Engagement' },
   { id: 'bridal', ar: 'سيشن عروسة', en: 'Bridal' },
-  { id: 'editorial', ar: 'إيديتوريال / طعام', en: 'Editorial / food' },
+  { id: 'editorial', ar: 'إيديتوريال / براندات', en: 'Editorial / brands' },
   { id: 'family', ar: 'عائلي', en: 'Family' },
 ];
 

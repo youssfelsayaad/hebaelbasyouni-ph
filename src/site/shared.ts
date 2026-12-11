@@ -8,7 +8,7 @@ export const tr = (lang: Language, ar: string, en: string) => (lang === 'ar' ? a
 export const CATEGORY_LABELS: Record<SessionCategory, { ar: string; en: string }> = {
   weddings: { ar: 'أفراح وكتب كتاب', en: 'Weddings' },
   bridal: { ar: 'عرايس', en: 'Bridal' },
-  editorial: { ar: 'إيديتوريال وطعام', en: 'Editorial' },
+  editorial: { ar: 'إيديتوريال', en: 'Editorial' },
   family: { ar: 'عائلي', en: 'Family' },
   reels: { ar: 'ريلز', en: 'Reels' },
 };
